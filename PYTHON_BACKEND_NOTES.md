@@ -329,3 +329,63 @@ app1_addition\venv\Scripts\python.exe -m unittest -v test_calculator
 | `pip` installs into the wrong place | The wrong environment was active. | Use the direct `appN...\venv\Scripts\python.exe -m pip ...` command shown above. |
 | PowerShell cannot activate a venv | Execution policy blocks the activation script. | Run `Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process` in that terminal, then activate again. |
 | App 5 fails but the math APIs work | One of the downstream URLs is unavailable. | Check that the corresponding App 1–4 server is still running on its assigned port. |
+
+---
+
+## Phase 6: Run All Applications with Docker Compose
+
+### 1. What We Did
+- Added a Dockerfile for each backend app and a root `compose.yaml` to build and run all five together.
+- Added `.dockerignore` to keep local virtual environments, caches, and editor/Git metadata out of the image build context.
+- Configured App 5 to read its downstream URLs from environment variables. Local development defaults remain `127.0.0.1`; Compose supplies container DNS names.
+- Containers listen on port 8000 internally; Compose maps them to the familiar host ports 8001–8005.
+- Dockerfiles run their app as a non-root user.
+
+### 2. Concepts Learned
+- A Docker **image** packages an app and its Python dependencies; a **container** is a running instance of that image.
+- Each Dockerfile uses its own app requirements and copies the shared calculator package where required.
+- Compose creates a shared network. App 5 reaches the other services by Compose service name, not by `localhost`.
+- The host port is the port you open in a browser; the container port is where Uvicorn listens inside that container.
+
+### 3. Commands Used
+Start Docker Desktop and make sure its Linux engine is running. Then from the project root:
+```powershell
+docker compose config
+docker compose up --build
+```
+Open `http://127.0.0.1:8001/docs` through `http://127.0.0.1:8005/docs`. Stop the foreground Compose run with `Ctrl+C`, then clean up containers with:
+```powershell
+docker compose down
+```
+To run in the background, use `docker compose up --build -d`, and later stop it with `docker compose down`.
+
+### 4. Important Code Snippets
+```yaml
+app5_main:
+  environment:
+    ADDITION_SERVICE_URL: http://app1_addition:8000/calculate
+```
+```python
+os.environ.get(
+    "ADDITION_SERVICE_URL",
+    "http://127.0.0.1:8001/calculate",
+)
+```
+
+### 5. Explanation
+- The environment variable lets the same App 5 code work both locally and in containers.
+- Inside a container, `127.0.0.1` points to that same container. Compose DNS name `app1_addition` routes App 5 to the addition container.
+- `docker compose up --build` builds all images and starts every app; published ports expose the APIs on the host.
+
+### 6. Testing Performed and Results
+- `docker compose config` succeeded and confirmed five services, host-port mappings 8001–8005, and App 5's Compose service URLs.
+- Calculator unit tests passed again: **5 tests passed**.
+- Docker CLI is installed, but the Docker Desktop Linux engine was not running when this phase was prepared. Image builds and Compose runtime checks are therefore still pending.
+- Once Docker Desktop is running, verify the configuration with `docker compose config`, start the services, then repeat the `/docs` tests from Phase 5, especially App 5's four operations.
+
+### 7. Common Errors and Their Solutions
+| Error | Cause | Solution |
+| --- | --- | --- |
+| Cannot connect to the Docker API / engine pipe not found | Docker Desktop or its Linux engine is stopped. | Start Docker Desktop, wait until the engine is ready, then retry `docker compose config` or `docker compose up --build`. |
+| App 5 returns HTTP 502 in Compose | A math container is stopped or its environment URL is incorrect. | Check `docker compose ps` and `docker compose logs app5_main app1_addition app2_subtraction app3_multiplication app4_division`; verify service URLs use Compose names and port 8000. |
+| Port is already allocated | A local Uvicorn server or another container uses the host port. | Stop the other process/container, then run `docker compose up` again. |

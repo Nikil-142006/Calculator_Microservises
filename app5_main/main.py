@@ -1,3 +1,4 @@
+import os
 from typing import Literal
 
 import requests
@@ -7,10 +8,22 @@ from pydantic import BaseModel
 app = FastAPI(title="Backend App 5 - Main Calculator")
 
 SERVICE_URLS = {
-    "add": "http://127.0.0.1:8001/calculate",
-    "subtract": "http://127.0.0.1:8002/calculate",
-    "multiply": "http://127.0.0.1:8003/calculate",
-    "divide": "http://127.0.0.1:8004/calculate",
+    "add": os.environ.get(
+        "ADDITION_SERVICE_URL",
+        "http://127.0.0.1:8001/calculate",
+    ),
+    "subtract": os.environ.get(
+        "SUBTRACTION_SERVICE_URL",
+        "http://127.0.0.1:8002/calculate",
+    ),
+    "multiply": os.environ.get(
+        "MULTIPLICATION_SERVICE_URL",
+        "http://127.0.0.1:8003/calculate",
+    ),
+    "divide": os.environ.get(
+        "DIVISION_SERVICE_URL",
+        "http://127.0.0.1:8004/calculate",
+    ),
 }
 
 

@@ -1,0 +1,40 @@
+services:
+  app1_addition:
+    build:
+      context: .
+      dockerfile: app1_addition/Dockerfile
+    ports:
+      - "8001:8000"
+
+  app2_subtraction:
+    build:
+      context: .
+      dockerfile: app2_subtraction/Dockerfile
+    ports:
+      - "8002:8000"
+
+  app3_multiplication:
+    build:
+      context: .
+      dockerfile: app3_multiplication/Dockerfile
+    ports:
+      - "8003:8000"
+
+  app4_division:
+    build:
+      context: .
+      dockerfile: app4_division/Dockerfile
+    ports:
+      - "8004:8000"
+
+  app5_main:
+    build:
+      context: .
+      dockerfile: app5_main/Dockerfile
+    ports:
+      - "8005:8000"
+    environment:
+      ADDITION_SERVICE_URL: http://app1_addition:8000/calculate
+      SUBTRACTION_SERVICE_URL: http://app2_subtraction:8000/calculate
+      MULTIPLICATION_SERVICE_URL: http://app3_multiplication:8000/calculate
+      DIVISION_SERVICE_URL: http://app4_division:8000/calculate
