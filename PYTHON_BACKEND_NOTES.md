@@ -336,10 +336,15 @@ app1_addition\venv\Scripts\python.exe -m unittest -v test_calculator
 
 ### 1. What We Did
 - Added a Dockerfile for each backend app and a root `compose.yaml` to build and run all five together.
+- Adapted the provided single-app Dockerfile pattern for this repository's multi-folder layout: all backend images use `python:3.12-slim`, set Python/Pip runtime environment variables, and install the matching app's `requirements.txt`.
+- Made all five backend Dockerfiles multi-stage: a `builder` stage installs dependencies under `/install`, and the smaller `runtime` stage copies only those installed packages and the app source. The React frontend Dockerfile was already multi-stage.
+- Since the Compose build context is the repository root, each backend Dockerfile copies its own app folder; Apps 1–4 also copy the shared `calculator/` package.
+- Uvicorn imports the nested module, for example `app1_addition.main:app`, rather than `main:app`.
 - Added `.dockerignore` to keep local virtual environments, caches, and editor/Git metadata out of the image build context.
 - Configured App 5 to read its downstream URLs from environment variables. Local development defaults remain `127.0.0.1`; Compose supplies container DNS names.
 - Containers listen on port 8000 internally; Compose maps them to the familiar host ports 8001–8005.
-- Dockerfiles run their app as a non-root user.
+- Dockerfiles run the app as UID/GID 10001 (`nikhil`), keep copied application files owned by root and read-only, and define a `/health` container health check.
+- The builder stage is not included in the final runtime image, so build-only files do not carry over.
 
 ### 2. Concepts Learned
 - A Docker **image** packages an app and its Python dependencies; a **container** is a running instance of that image.
@@ -378,14 +383,101 @@ os.environ.get(
 - `docker compose up --build` builds all images and starts every app; published ports expose the APIs on the host.
 
 ### 6. Testing Performed and Results
-- `docker compose config` succeeded and confirmed five services, host-port mappings 8001–8005, and App 5's Compose service URLs.
+- `docker compose config` succeeded and confirmed the services, host-port mappings 8001–8005, and App 5's Compose service URLs.
 - Calculator unit tests passed again: **5 tests passed**.
-- Docker CLI is installed, but the Docker Desktop Linux engine was not running when this phase was prepared. Image builds and Compose runtime checks are therefore still pending.
-- Once Docker Desktop is running, verify the configuration with `docker compose config`, start the services, then repeat the `/docs` tests from Phase 5, especially App 5's four operations.
+- All six images (five APIs and the React frontend) built successfully.
+- Each backend image was started without publishing host ports; all five `/health` checks reported healthy, and all ran as UID/GID `10001:10001`.
+- Full-stack host-port testing was blocked because unrelated containers already occupy ports 8001–8003 and 3000. Those containers were left untouched. Use `docker compose ps` and check for port conflicts before starting the full stack.
+- Calculator unit tests passed: **5 tests passed**. Repeat the `/docs` and frontend tests from Phase 5 and Phase 7 after ports 3000 and 8001–8005 are available.
 
 ### 7. Common Errors and Their Solutions
 | Error | Cause | Solution |
 | --- | --- | --- |
 | Cannot connect to the Docker API / engine pipe not found | Docker Desktop or its Linux engine is stopped. | Start Docker Desktop, wait until the engine is ready, then retry `docker compose config` or `docker compose up --build`. |
 | App 5 returns HTTP 502 in Compose | A math container is stopped or its environment URL is incorrect. | Check `docker compose ps` and `docker compose logs app5_main app1_addition app2_subtraction app3_multiplication app4_division`; verify service URLs use Compose names and port 8000. |
-| Port is already allocated | A local Uvicorn server or another container uses the host port. | Stop the other process/container, then run `docker compose up` again. |
+| Port is already allocated | A local server or another container uses a published host port. | Stop only processes/containers you own, or change the host-side ports in `compose.yaml`, then retry. |
+
+---
+
+## Phase 7: React User Interface
+
+### 1. What We Did
+- Added a small React/Vite application under `frontend/`.
+- Added number inputs and buttons for add, subtract, multiply, and divide.
+- Connected the browser UI to App 5 at `http://localhost:8005/calculate/{operation}`.
+- Added a production Dockerfile that builds the React app and serves it with Nginx on port 80.
+- Added a frontend service to `compose.yaml`, published on host port 3000.
+- Enabled CORS on App 5 for browser requests from ports 3000 and 5173.
+
+### 2. Concepts Learned
+- React components store changing values with state.
+- `fetch` sends an HTTP JSON request from the browser to the FastAPI backend.
+- A Vite development server and a production Nginx container are separate ways to run the frontend.
+- Docker Compose can run the frontend and backend services together on one network.
+
+### 3. Commands Used
+```powershell
+cd C:\Backend\Class-1
+npm install --prefix frontend
+npm run build --prefix frontend
+npm run dev --prefix frontend
+
+docker compose config
+docker compose up --build
+```
+
+### 4. Important Code Snippets
+```jsx
+fetch(`http://localhost:8005/calculate/${operation}`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ a: Number(a), b: Number(b) }),
+});
+```
+
+```yaml
+frontend:
+  build:
+    context: .
+    dockerfile: frontend/Dockerfile
+  ports:
+    - "3000:80"
+  depends_on:
+    - app5_main
+```
+
+### 5. Testing and Remaining Setup
+- `docker compose config` was re-run after the frontend service was added and accepted the complete stack.
+- Node/npm were not available in the current PowerShell `PATH`, so the local React build remains to be run on a machine with Node.js installed.
+- The Dockerfile can install Node dependencies and build the UI without host Node/npm once Docker Desktop is running.
+
+### 6. Common Errors
+| Error | Cause | Solution |
+| --- | --- | --- |
+| `npm is not recognized` | Node.js/npm is not installed or is missing from PATH. | Install Node.js LTS, reopen the terminal, and run `node --version` and `npm --version`. |
+| Browser cannot reach App 5 | App 5 is stopped or CORS is blocking the origin. | Start App 5 on port 8005 and confirm the request origin is `http://localhost:3000`. |
+| Docker frontend build fails | Docker engine or package download is unavailable. | Start Docker Desktop, wait for the engine, then rerun `docker compose up --build`. |
+
+---
+
+## Phase 8: Python Quality Checks
+
+### 1. What We Did
+- Added a GitHub Actions workflow that runs the calculator unit tests, mypy, pylint, Bandit, and pip-audit on pushes and pull requests.
+- Configured mypy and pylint in the root `pyproject.toml` to check the shared calculator package, all five services, and the existing unit tests.
+- Audited each service's `requirements.txt` so dependency findings identify the affected service.
+- Added the four check tools to `requirements-dev.txt`; runtime service dependencies remain in their existing requirements files.
+
+### 2. Run Locally
+From the repository root in PowerShell:
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt -r app1_addition\requirements.txt -r app5_main\requirements.txt
+.\.venv\Scripts\python.exe -m unittest discover -v
+.\.venv\Scripts\python.exe -m mypy
+.\.venv\Scripts\python.exe -m pylint calculator\__init__.py calculator\addition.py calculator\subtraction.py calculator\multiplication.py calculator\division.py app1_addition\main.py app2_subtraction\main.py app3_multiplication\main.py app4_division\main.py app5_main\main.py test_calculator.py
+.\.venv\Scripts\python.exe -m bandit calculator\__init__.py calculator\addition.py calculator\subtraction.py calculator\multiplication.py calculator\division.py app1_addition\main.py app2_subtraction\main.py app3_multiplication\main.py app4_division\main.py app5_main\main.py
+Get-ChildItem app*\requirements.txt | ForEach-Object { .\.venv\Scripts\pip-audit.exe -r $_.FullName }
+```
+
+The GitHub Actions workflow runs the same checks automatically for pushes and pull requests.

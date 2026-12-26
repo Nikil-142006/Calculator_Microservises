@@ -38,3 +38,12 @@ services:
       SUBTRACTION_SERVICE_URL: http://app2_subtraction:8000/calculate
       MULTIPLICATION_SERVICE_URL: http://app3_multiplication:8000/calculate
       DIVISION_SERVICE_URL: http://app4_division:8000/calculate
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "3000:80"
+    depends_on:
+      - app5_main
